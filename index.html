@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Quantum Particle Engine v4.5 - Fix Anti-Stuck</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght=300;400;500;600;700&family=Space+Grotesk:wght=500;700&display=swap" rel="stylesheet">
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #030303; font-family: 'Plus Jakarta Sans', sans-serif; touch-action: none; }
+        .heading-font { font-family: 'Space Grotesk', sans-serif; }
+        canvas { display: block; }
+        #webcam-video { display: none; }
+        .vignette { box-shadow: inset 0 0 80px rgba(0,0,0,0.8); pointer-events: none; }
+    </style>
+</head>
+<body class="select-none text-slate-100">
+
+    <div class="vignette absolute inset-0 z-10"></div>
+    <div id="webgl-container" class="absolute inset-0 z-0"></div>
+
+    <div class="absolute top-0 left-0 w-full sm:w-[360px] p-3 sm:p-6 z-20 flex flex-col gap-2 sm:gap-4 pointer-events-none">
+        <div class="bg-black/60 backdrop-blur-xl border border-white/10 p-4 rounded-xl sm:rounded-2xl shadow-2xl pointer-events-auto">
+            <div class="flex items-center justify-between mb-2 sm:mb-4">
+                <div>
+                    <h1 class="heading-font text-base sm:text-lg font-bold tracking-wider text-white uppercase bg-gradient-to-r from-white to-slate-400 bg-clip-text text-transparent">QUANTUM ENGINE</h1>
+                    <p class="text-[9px] text-pink-400 font-bold tracking-[0.2em] uppercase">Mobile Adaptive System</p>
+                </div>
+                <div class="flex items-center gap-1.5 bg-black/40 px-2.5 py-1 rounded-full border border-white/5">
+                    <div id="status-dot" class="w-2 h-2 rounded-full bg-red-500 shadow-[0_0_8px_#ef4444] animate-pulse"></div>
+                    <span id="camera-status" class="text-[9px] font-bold tracking-wider text-slate-300 uppercase">INIT...</span>
+                </div>
+            </div>
+
+            <div class="bg-gradient-to-b from-white/[0.04] to-transparent rounded-lg p-3 border border-white/5 relative overflow-hidden">
+                <div class="absolute top-0 left-0 w-[2px] h-full bg-pink-500 shadow-[0_0_10px_#ff2a75]" id="accent-line"></div>
+                <p class="text-[9px] font-bold tracking-widest text-slate-400 uppercase mb-0.5">Active Geometry</p>
+                <p id="active-pattern" class="heading-font text-lg sm:text-xl font-bold text-pink-400 drop-shadow-[0_0_15px_rgba(255,42,117,0.4)]">Cosmic Sphere</p>
+                <div class="mt-1.5 pt-1.5 border-t border-white/5 flex items-center justify-between text-[11px]">
+                    <span id="gesture-detected" class="text-slate-400 italic truncate max-w-[180px]">Mendeteksi tangan...</span>
+                    <span id="rotation-lock-status" class="text-[8px] bg-white/10 px-1.5 py-0.5 rounded text-slate-300 font-mono uppercase tracking-wider">Rot: Free</span>
+                </div>
+            </div>
+            
+            <div class="mt-2 pt-2 border-t border-white/5 flex items-center justify-between">
+                <span class="text-[10px] font-semibold text-slate-400 tracking-wider uppercase">Core Color</span>
+                <div class="relative w-6 h-6 rounded-md overflow-hidden border border-white/20">
+                    <input type="color" id="color-picker" value="#ff2a75" class="absolute inset-[-4px] w-10 h-10 cursor-pointer bg-transparent border-0">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="hidden lg:flex absolute top-6 left-1/2 transform -translate-x-1/2 z-20 bg-black/50 backdrop-blur-md border border-white/5 px-6 py-3 rounded-full text-[11px] text-slate-400 gap-6 tracking-wider shadow-2xl">
+        <div>✋ <span class="text-white font-bold">TANGAN KANAN:</span> ☝️✌️🖐️✊👌🖕👍 (Pola)</div>
+        <div class="text-slate-700">|</div>
+        <div>👌 <span class="text-pink-400 font-bold">TANGAN KIRI:</span> Cubit & Tarik Untuk Rotasi</div>
+    </div>
+
+    <div class="absolute bottom-4 right-4 w-28 h-20 sm:w-44 sm:h-32 bg-black/80 backdrop-blur-md border border-white/10 rounded-xl overflow-hidden shadow-2xl z-20">
+        <video id="webcam-video" autoplay playsinline></video>
+        <canvas id="mediapipe-canvas" class="w-full h-full object-cover transform scale-x-[-1] opacity-60"></canvas>
+    </div>
+
+    <script>
+        const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+        let particleCount = isMobile ? 35000 : 100000;
+
+        const container = document.getElementById('webgl-container');
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x030303, 0.015);
+        
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.z = isMobile ? 55 : 45;
+
+        const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: false, powerPreference: "high-performance" });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, isMobile ? 1.5 : 2));
+        container.appendChild(renderer.domElement);
+
+        let geometry = new THREE.BufferGeometry();
+        let posSphere, posTorus, posWave, posCube, posText, posRebel, posSaturn;
+
+        function generateGeometryBuffers() {
+            posSphere = new Float32Array(particleCount * 3);
+            posTorus = new Float32Array(particleCount * 3);
+            posWave = new Float32Array(particleCount * 3);
+            posCube = new Float32Array(particleCount * 3);
+            posText = new Float32Array(particleCount * 3);
+            posRebel = new Float32Array(particleCount * 3);
+            posSaturn = new Float32Array(particleCount * 3);
+
+            const planetParticles = Math.floor(particleCount * 0.4);
+
+            for (let i = 0; i < particleCount; i++) {
+                const i3 = i * 3;
+                
+                // 1. Cosmic Sphere
+                const radius = 15;
+                const theta = Math.random() * 2 * Math.PI;
+                const phi = Math.acos((Math.random() * 2) - 1);
+                posSphere[i3] = radius * Math.sin(phi) * Math.cos(theta);
+                posSphere[i3 + 1] = radius * Math.sin(phi) * Math.sin(theta);
+                posSphere[i3 + 2] = radius * Math.cos(phi);
+
+                // 2. Torus Geometry
+                const R = 12, r = 4;
+                const u = Math.random() * 2 * Math.PI, v = Math.random() * 2 * Math.PI;
+                posTorus[i3] = (R + r * Math.cos(v)) * Math.cos(u);
+                posTorus[i3 + 1] = (R + r * Math.cos(v)) * Math.sin(u);
+                posTorus[i3 + 2] = r * Math.sin(v);
+
+                // 3. Flow Field Wave
+                posWave[i3] = (Math.random() - 0.5) * 45;
+                posWave[i3 + 1] = (Math.random() - 0.5) * 4;
+                posWave[i3 + 2] = (Math.random() - 0.5) * 45;
+
+                // 4. Saturnus
+                if (i < planetParticles) {
+                    const pRadius = 7.5;
+                    const pTheta = Math.random() * 2 * Math.PI;
+                    const pPhi = Math.acos((Math.random() * 2) - 1);
+                    posSaturn[i3] = pRadius * Math.sin(pPhi) * Math.cos(pTheta);
+                    posSaturn[i3 + 1] = pRadius * Math.sin(pPhi) * Math.sin(pTheta);
+                    posSaturn[i3 + 2] = pRadius * Math.cos(pPhi);
+                } else {
+                    const innerR = 11.0;
+                    const outerR = 23.0;
+                    const ringR = innerR + Math.random() * (outerR - innerR);
+                    const ringTheta = Math.random() * 2 * Math.PI;
+                    
+                    posSaturn[i3] = ringR * Math.cos(ringTheta);
+                    posSaturn[i3 + 1] = (Math.random() - 0.5) * 0.4;
+                    posSaturn[i3 + 2] = ringR * Math.sin(ringTheta);
+                    
+                    const yOld = posSaturn[i3 + 1];
+                    const zOld = posSaturn[i3 + 2];
+                    posSaturn[i3 + 1] = yOld * Math.cos(0.26) - zOld * Math.sin(0.26);
+                    posSaturn[i3 + 2] = yOld * Math.sin(0.26) + zOld * Math.cos(0.26);
+                }
+            }
+
+            // 5. Cube Grid Matrix
+            const sideSize = Math.cbrt(particleCount);
+            const spacing = isMobile ? 0.55 : 0.38;
+            const offset = (sideSize * spacing) / 2;
+            let currentI = 0;
+            for(let x = 0; x < sideSize; x++) {
+                for(let y = 0; y < sideSize; y++) {
+                    for(let z = 0; z < sideSize; z++) {
+                        if (currentI < particleCount) {
+                            const i3 = currentI * 3;
+                            posCube[i3] = (x * spacing) - offset;
+                            posCube[i3 + 1] = (y * spacing) - offset;
+                            posCube[i3 + 2] = (z * spacing) - offset;
+                            currentI++;
+                        }
+                    }
+                }
+            }
+
+            function generateFromCanvas(text, font, yOffset, scale, targetBuffer) {
+                const canvas = document.createElement('canvas');
+                canvas.width = 1000; canvas.height = 1000;
+                const ctx = canvas.getContext('2d');
+                ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, 1000, 1000);
+                ctx.fillStyle = '#FFFFFF';
+                ctx.font = font;
+                ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                ctx.fillText(text, 500, 500 + yOffset);
+                
+                const imgData = ctx.getImageData(0, 0, 1000, 1000).data;
+                const validCoords = [];
+                for (let y = 0; y < 1000; y += 4) {
+                    for (let x = 0; x < 1000; x += 4) {
+                        const index = (y * 1000 + x) * 4;
+                        if (imgData[index] > 128) {
+                            validCoords.push({ x: (x - 500) * scale, y: (500 - y) * scale });
+                        }
+                    }
+                }
+
+                for (let i = 0; i < particleCount; i++) {
+                    const i3 = i * 3;
+                    if (validCoords.length > 0) {
+                        const rnd = validCoords[Math.floor(Math.random() * validCoords.length)];
+                        targetBuffer[i3] = rnd.x + (Math.random() - 0.5) * 0.25;
+                        targetBuffer[i3 + 1] = rnd.y + (Math.random() - 0.5) * 0.25;
+                        targetBuffer[i3 + 2] = (Math.random() - 0.5) * 5.0; 
+                    }
+                }
+            }
+
+            generateFromCanvas('I ♥ YOU', 'bold 160px Arial', 0, 0.10, posText);
+            generateFromCanvas('🖕', '380px Arial', 60, 0.18, posRebel);
+
+            geometry.setAttribute('position', new THREE.BufferAttribute(posSphere, 3));
+            geometry.setAttribute('a_torus', new THREE.BufferAttribute(posTorus, 3));
+            geometry.setAttribute('a_wave', new THREE.BufferAttribute(posWave, 3));
+            geometry.setAttribute('a_cube', new THREE.BufferAttribute(posCube, 3));
+            geometry.setAttribute('a_text', new THREE.BufferAttribute(posText, 3));
+            geometry.setAttribute('a_rebel', new THREE.BufferAttribute(posRebel, 3));
+            geometry.setAttribute('a_saturn', new THREE.BufferAttribute(posSaturn, 3));
+            
+            geometry.attributes.position.needsUpdate = true;
+        }
+
+        generateGeometryBuffers();
+
+        const material = new THREE.ShaderMaterial({
+            uniforms: {
+                u_time: { value: 0.0 }, u_color: { value: new THREE.Color('#ff2a75') }, u_finger_distance: { value: 1.0 },
+                u_wSphere: { value: 1.0 }, u_wTorus: { value: 0.0 }, u_wWave: { value: 0.0 }, 
+                u_wCube: { value: 0.0 }, u_wText: { value: 0.0 }, u_wRebel: { value: 0.0 },
+                u_wSaturn: { value: 0.0 }
+            },
+            vertexShader: `
+                uniform float u_time; uniform float u_finger_distance;
+                uniform float u_wSphere; uniform float u_wTorus; uniform float u_wWave; 
+                uniform float u_wCube; uniform float u_wText; uniform float u_wRebel; uniform float u_wSaturn;
+                attribute vec3 a_torus; attribute vec3 a_wave; attribute vec3 a_cube; attribute vec3 a_text; attribute vec3 a_rebel; attribute vec3 a_saturn;
+                
+                void main() {
+                    vec3 wavePos = a_wave;
+                    wavePos.y += sin(wavePos.x * 0.4 + u_time * 2.5) * 1.8 + cos(wavePos.z * 0.4 + u_time * 1.5) * 1.8;
+
+                    vec3 finalPos = position * u_wSphere + a_torus * u_wTorus + wavePos * u_wWave + 
+                                    a_cube * u_wCube + a_text * u_wText + a_rebel * u_wRebel + a_saturn * u_wSaturn;
+                    finalPos *= u_finger_distance; 
+
+                    vec4 mvPosition = modelViewMatrix * vec4(finalPos, 1.0);
+                    gl_Position = projectionMatrix * mvPosition;
+                    gl_PointSize = (1.4 * u_finger_distance) * (${isMobile ? '55.0' : '42.0'} / -mvPosition.z);
+                }
+            `,
+            fragmentShader: `
+                uniform vec3 u_color;
+                void main() {
+                    vec2 xy = gl_PointCoord.xy - vec2(0.5);
+                    if(length(xy) > 0.5) discard;
+                    gl_FragColor = vec4(u_color, smoothstep(0.5, 0.4, length(xy)) * 0.9);
+                }
+            `,
+            transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
+        });
+
+        let particles = new THREE.Points(geometry, material);
+        scene.add(particles);
+
+        // --- GESTURE & CAMERA MANAGEMENT ---
+        const videoElement = document.getElementById('webcam-video');
+        const canvasElement = document.getElementById('mediapipe-canvas');
+        const canvasCtx = canvasElement.getContext('2d');
+        const uiActivePattern = document.getElementById('active-pattern');
+        const uiGestureDetected = document.getElementById('gesture-detected');
+        const uiRotationStatus = document.getElementById('rotation-lock-status');
+        const accentLine = document.getElementById('accent-line');
+        
+        let targetWeights = [1, 0, 0, 0, 0, 0, 0];
+        let currentWeights = [1, 0, 0, 0, 0, 0, 0];
+        let targetFingerDistance = 1.0, currentFingerDistance = 1.0;
+        let baseRotationX = 0, baseRotationY = 0;
+        let isPinchRotating = false, lastPinchX = 0, lastPinchY = 0;
+
+        function updateUIAccentColor(colorHex) {
+            uiActivePattern.style.color = colorHex;
+            uiActivePattern.style.filter = `drop-shadow(0 0 12px ${colorHex}66)`;
+            accentLine.style.backgroundColor = colorHex;
+            accentLine.style.boxShadow = `0 0 10px ${colorHex}`;
+        }
+
+        // FAIL-SAFE DRAWING: Gambar manual pakai 2D HTML5 Canvas asli (100% Kebal dari Bug library MediaPipe)
+        function drawHandJoints(ctx, landmarks, colorHex) {
+            if(!landmarks) return;
+            ctx.fillStyle = colorHex;
+            for(let j=0; j<landmarks.length; j++) {
+                const cx = landmarks[j].x * canvasElement.width;
+                const cy = landmarks[j].y * canvasElement.height;
+                ctx.beginPath();
+                ctx.arc(cx, cy, 2.5, 0, 2 * Math.PI);
+                ctx.fill();
+            }
+        }
+
+        function onResults(results) {
+            // Evaluasi dimensi kanvas real-time agar sinkron
+            if (canvasElement.width !== results.image.width) {
+                canvasElement.width = results.image.width;
+                canvasElement.height = results.image.height;
+            }
+
+            canvasCtx.save();
+            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+            canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
+            
+            let shapeHand = null; 
+            let rotateHand = null;
+            const currentColor = document.getElementById('color-picker').value;
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                for (let i = 0; i < results.multiHandLandmarks.length; i++) {
+                    const landmarks = results.multiHandLandmarks[i];
+                    if (!landmarks || landmarks.length < 21) continue;
+                    
+                    const handedness = results.multiHandedness[i].label; 
+
+                    // Gambar sendi via fungsi internal aman kita
+                    drawHandJoints(canvasCtx, landmarks, currentColor);
+
+                    // FLIP FIXING: Deteksi kiri/kanan dibalik karena scale-x kanvas pembaca
+                    if (handedness === "Right") shapeHand = landmarks;
+                    else if (handedness === "Left") rotateHand = landmarks;
+                }
+
+                // PEMBACAAN POLA TANGAN (PROTECTED)
+                if (shapeHand) {
+                    try {
+                        const isIndexUp = shapeHand[8].y < shapeHand[6].y;
+                        const isMiddleUp = shapeHand[12].y < shapeHand[10].y;
+                        const isRingUp = shapeHand[16].y < shapeHand[14].y;
+                        const isPinkyUp = shapeHand[20].y < shapeHand[18].y;
+
+                        const thumbToPalmDist = Math.sqrt(Math.pow(shapeHand[4].x - shapeHand[9].x, 2) + Math.pow(shapeHand[4].y - shapeHand[9].y, 2));
+                        const isThumbOpen = thumbToPalmDist > 0.13; 
+
+                        if (isThumbOpen && !isIndexUp && !isMiddleUp && !isRingUp && !isPinkyUp) {
+                            targetWeights = [0, 0, 0, 0, 0, 0, 1];
+                            uiActivePattern.innerText = "Lord Saturn Rings";
+                            uiGestureDetected.innerText = "👍 Pola: Jempol Terdeteksi!";
+                        }
+                        else if (!isIndexUp && isMiddleUp && !isRingUp && !isPinkyUp) {
+                            targetWeights = [0, 0, 0, 0, 0, 1, 0];
+                            uiActivePattern.innerText = "The Rebel (Large)";
+                            uiGestureDetected.innerText = "🖕 Pola: Jari Tengah Terdeteksi!";
+                        }
+                        else if (isIndexUp && isMiddleUp && isRingUp && isPinkyUp) {
+                            targetWeights = [0, 0, 1, 0, 0, 0, 0];
+                            uiActivePattern.innerText = "Flow Field Wave";
+                            uiGestureDetected.innerText = "🖐️ Pola: Semua Jari Terbuka";
+                        }
+                        else if (!isIndexUp && !isMiddleUp && !isRingUp && !isPinkyUp) {
+                            targetWeights = [0, 0, 0, 1, 0, 0, 0];
+                            uiActivePattern.innerText = "Cube Grid Matrix";
+                            uiGestureDetected.innerText = "✊ Pola: Mengepal";
+                        }
+                        else if (isIndexUp && isMiddleUp && !isRingUp && !isPinkyUp) {
+                            targetWeights = [0, 1, 0, 0, 0, 0, 0];
+                            uiActivePattern.innerText = "Torus Geometry";
+                            uiGestureDetected.innerText = "✌️ Pola: Pose V";
+                        }
+                        else if (isIndexUp && !isMiddleUp && !isRingUp && !isPinkyUp) {
+                            if (isThumbOpen) {
+                                targetWeights = [0, 0, 0, 0, 1, 0, 0];
+                                uiActivePattern.innerText = "I ♥ YOU (Large)";
+                                uiGestureDetected.innerText = "👌 Pola: Huruf C";
+                            } else {
+                                targetWeights = [1, 0, 0, 0, 0, 0, 0];
+                                uiActivePattern.innerText = "Cosmic Sphere";
+                                uiGestureDetected.innerText = "☝️ Pola: Telunjuk Tegak";
+                            }
+                        }
+
+                        const dx = shapeHand[8].x - shapeHand[4].x;
+                        const dy = shapeHand[8].y - shapeHand[4].y;
+                        const dz = shapeHand[8].z - shapeHand[4].z;
+                        targetFingerDistance = Math.max(0.3, Math.min((Math.sqrt(dx*dx + dy*dy + dz*dz) - 0.02) * 10, 2.5));
+                    } catch (err) { console.warn("Crash teredam di deteksi pola."); }
+                }
+
+                // PEMBACAAN ROTASI (PROTECTED)
+                if (rotateHand) {
+                    try {
+                        const pinchDist = Math.sqrt(Math.pow(rotateHand[4].x - rotateHand[8].x, 2) + Math.pow(rotateHand[4].y - rotateHand[8].y, 2));
+                        if (pinchDist < 0.05) {
+                            uiRotationStatus.innerText = "Rot: LOCKED";
+                            uiRotationStatus.classList.replace('bg-white/10', 'bg-pink-500/30');
+
+                            const currentPinchX = rotateHand[9].x, currentPinchY = rotateHand[9].y;
+                            if (!isPinchRotating) {
+                                isPinchRotating = true; lastPinchX = currentPinchX; lastPinchY = currentPinchY;
+                            } else {
+                                baseRotationY -= (currentPinchX - lastPinchX) * 5.0; 
+                                baseRotationX -= (currentPinchY - lastPinchY) * 5.0;
+                                lastPinchX = currentPinchX; lastPinchY = currentPinchY;
+                            }
+                        } else {
+                            isPinchRotating = false;
+                            uiRotationStatus.innerText = "Rot: Hold";
+                            uiRotationStatus.classList.replace('bg-pink-500/30', 'bg-white/10');
+                        }
+                    } catch (err) { console.warn("Crash teredam di kalkulasi rotasi."); }
+                } else { isPinchRotating = false; }
+            } else {
+                targetFingerDistance = 1.0; isPinchRotating = false;
+                uiGestureDetected.innerText = "Menunggu objek tangan...";
+                uiRotationStatus.innerText = "Rot: Free";
+                uiRotationStatus.classList.replace('bg-pink-500/30', 'bg-white/10');
+            }
+            canvasCtx.restore();
+        }
+
+        // --- INITIALIZE MEDIAPIPE HANDS ---
+        const hands = new Hands({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
+        
+        hands.setOptions({ 
+            maxNumHands: 2, 
+            modelComplexity: isMobile ? 0 : 1, 
+            minDetectionConfidence: 0.55, 
+            minTrackingConfidence: 0.55 
+        });
+        hands.onResults(onResults);
+
+        const cameraOptions = {
+            onFrame: async () => { 
+                try {
+                    await hands.send({image: videoElement});
+                } catch(e) {
+                    console.error("Frame skip handler aktif.");
+                }
+            },
+            width: isMobile ? 320 : 640,
+            height: isMobile ? 240 : 480,
+            facingMode: "user"
+        };
+
+        const cameraMP = new Camera(videoElement, cameraOptions);
+        cameraMP.start().then(() => {
+            document.getElementById('camera-status').innerText = "ONLINE";
+            document.getElementById('status-dot').classList.replace('bg-red-500', 'bg-emerald-400');
+            document.getElementById('status-dot').style.boxShadow = "0 0 10px #34d399";
+        }).catch((err) => {
+            document.getElementById('camera-status').innerText = "ERROR";
+        });
+
+        document.getElementById('color-picker').addEventListener('input', (e) => {
+            material.uniforms.u_color.value.set(e.target.value); updateUIAccentColor(e.target.value);
+        });
+        updateUIAccentColor(document.getElementById('color-picker').value);
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix(); 
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // --- ANIMATION LOOP ---
+        const clock = new THREE.Clock();
+        function animate() {
+            requestAnimationFrame(animate);
+            const elapsedTime = clock.getElapsedTime();
+
+            particles.rotation.y += ((baseRotationY + (Math.sin(elapsedTime * 0.08) * 0.05)) - particles.rotation.y) * 0.1;
+            particles.rotation.x += (baseRotationX - particles.rotation.x) * 0.1;
+
+            material.uniforms.u_time.value = elapsedTime;
+
+            for (let i = 0; i < 7; i++) { currentWeights[i] += (targetWeights[i] - currentWeights[i]) * 0.1; }
+            
+            material.uniforms.u_wSphere.value = currentWeights[0];
+            material.uniforms.u_wTorus.value = currentWeights[1];
+            material.uniforms.u_wWave.value = currentWeights[2];
+            material.uniforms.u_wCube.value = currentWeights[3];
+            material.uniforms.u_wText.value = currentWeights[4];
+            material.uniforms.u_wRebel.value = currentWeights[5];
+            material.uniforms.u_wSaturn.value = currentWeights[6];
+
+            currentFingerDistance += (targetFingerDistance - currentFingerDistance) * 0.12;
+            material.uniforms.u_finger_distance.value = currentFingerDistance;
+
+            renderer.render(scene, camera);
+        }
+        animate();
+    </script>
+</body>
+</html>
