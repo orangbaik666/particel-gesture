@@ -30,7 +30,8 @@ Sistem membaca pola jari tangan Anda secara spesifik untuk memicu transformasi p
 | **Mengepal (Fist)** (✊) | `Cube Grid Matrix` | Struktur kotak matriks kaku dan teratur |
 | **Bentuk C / Oke** (👌) | `I ♥ YOU` | Teks tipografis romantis dengan ukuran proporsional |
 | **Hanya Jari Tengah** (🖕) | `The Rebel` | Bentuk emoji ikonik berukuran besar nan estetik |
-| **Jempol Mendongak** (👍) | `Lord Saturn Rings` | **(Baru!)** Bola planet padat yang dikelilingi sabuk cincin kosmik |
+| **Jempol Mendongak** (👍) | `Lord Saturn Rings` |  Bola planet padat yang dikelilingi sabuk cincin kosmik |
+| **pose metal** (🤘) | `partikel atom` | **(Baru!)** Kumpulan partikel padat di tengah yang bergetar sedikit (efek kuantum). |
 
 > 💡 **Pinch to Scale (Kontrol Ukuran):** Gunakan jarak antara ujung **Ibu Jari** dan **Jari Telunjuk** tangan kanan untuk memperbesar atau memperkecil skala geometris partikel di ruang 3D secara langsung.
 

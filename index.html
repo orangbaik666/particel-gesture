@@ -57,7 +57,7 @@
     </div>
 
     <div class="hidden lg:flex absolute top-6 left-1/2 transform -translate-x-1/2 z-20 bg-black/50 backdrop-blur-md border border-white/5 px-6 py-3 rounded-full text-[11px] text-slate-400 gap-6 tracking-wider shadow-2xl">
-        <div>✋ <span class="text-white font-bold">TANGAN KANAN:</span> ☝️✌️🖐️✊👌🖕👍 (Pola)</div>
+        <div>✋ <span class="text-white font-bold">TANGAN KANAN:</span> ☝️✌️🖐️✊👌🖕👍🤘 (Pola)</div>
         <div class="text-slate-700">|</div>
         <div>👌 <span class="text-pink-400 font-bold">TANGAN KIRI:</span> Cubit & Tarik Untuk Rotasi</div>
     </div>
@@ -94,8 +94,10 @@
             posText = new Float32Array(particleCount * 3);
             posRebel = new Float32Array(particleCount * 3);
             posSaturn = new Float32Array(particleCount * 3);
+            posAtom = new Float32Array(particleCount * 3);
 
             const planetParticles = Math.floor(particleCount * 0.4);
+            
 
             for (let i = 0; i < particleCount; i++) {
                 const i3 = i * 3;
@@ -164,6 +166,70 @@
                 }
             }
 
+            const nucleusParticles = Math.floor(particleCount * 0.2); // 20% pusat
+            const electronParticles = particleCount - nucleusParticles; // 80% orbit
+
+            for (let i = 0; i < particleCount; i++) {
+                const i3 = i * 3;
+
+                if (i < nucleusParticles) {
+                    // --- GENERASI NUKLEUS (Bola padat kecil di tengah) ---
+                    // Kita gunakan distribusi Gaussian agar lebih padat di tengah
+                    const r = 5.0 * Math.pow(Math.random(), 0.5); // Radius sangat kecil
+                    const theta = Math.random() * 2 * Math.PI;
+                    const phi = Math.acos((Math.random() * 2) - 1);
+                    
+                    // Simpan posisi dasar (nanti di-jitter/digetarkan di shader)
+                    posAtom[i3] = r * Math.sin(phi) * Math.cos(theta);
+                    posAtom[i3 + 1] = r * Math.sin(phi) * Math.sin(theta);
+                    posAtom[i3 + 2] = r * Math.cos(phi);
+
+                    // TIPS: Kita simpan ID lintasan 0 di koordinat W (palsu) atau data lain
+                    // Tapi karena pakai BufferAttribute standar, kita akali di shader nanti.
+                } else {
+                    // --- GENERASI ELEKTRON (Lintasan Orbit) ---
+                    // Kita buat 4 lintasan elips yang berbeda sudut
+                    const orbitID = i % 4; // 0, 1, 2, 3
+                    const angle = Math.random() * 2 * Math.PI; // Posisi acak di sepanjang lintasan
+                    
+                    let x, y, z;
+                    const semiMajor = 25.0; // Panjang elips
+                    const semiMinor = 10.0;  // Lebar elips
+
+                    // Posisi dasar elips di bidang XY
+                    x = semiMajor * Math.cos(angle);
+                    y = semiMinor * Math.sin(angle);
+                    z = 0;
+
+                    // Rotasi lintasan agar tidak menumpuk (3D)
+                    if (orbitID === 0) { // Horizontal tilted
+                        const tempX = x;
+                        x = tempX * Math.cos(0.5) - z * Math.sin(0.5);
+                        z = tempX * Math.sin(0.5) + z * Math.cos(0.5);
+                    } else if (orbitID === 1) { // Vertical tilted
+                        const tempY = y;
+                        y = tempY * Math.cos(-0.5) - z * Math.sin(-0.5);
+                        z = tempY * Math.sin(-0.5) + z * Math.cos(-0.5);
+                    } else if (orbitID === 2) { // Diagonal 1
+                        const tempX = x; const tempY = y;
+                        x = tempX * 0.707 - tempY * 0.707;
+                        y = tempX * 0.707 + tempY * 0.707;
+                        z = (x+y) * 0.3; 
+                    } else { // Diagonal 2
+                        const tempX = x; const tempY = y;
+                        x = tempX * 0.707 + tempY * 0.707;
+                        y = -tempX * 0.707 + tempY * 0.707;
+                        z = (x-y) * -0.3;
+                    }
+
+                    // Simpan posisi dasar. Variabel 'angle' acak ini penting 
+                    // agar partikel tersebar di sepanjang cincin orbit.
+                    posAtom[i3] = x;
+                    posAtom[i3 + 1] = y;
+                    posAtom[i3 + 2] = z;
+                }
+            }
+
             function generateFromCanvas(text, font, yOffset, scale, targetBuffer) {
                 const canvas = document.createElement('canvas');
                 canvas.width = 1000; canvas.height = 1000;
@@ -206,6 +272,7 @@
             geometry.setAttribute('a_text', new THREE.BufferAttribute(posText, 3));
             geometry.setAttribute('a_rebel', new THREE.BufferAttribute(posRebel, 3));
             geometry.setAttribute('a_saturn', new THREE.BufferAttribute(posSaturn, 3));
+            geometry.setAttribute('a_atom', new THREE.BufferAttribute(posAtom, 3));
             
             geometry.attributes.position.needsUpdate = true;
         }
@@ -217,25 +284,51 @@
                 u_time: { value: 0.0 }, u_color: { value: new THREE.Color('#ff2a75') }, u_finger_distance: { value: 1.0 },
                 u_wSphere: { value: 1.0 }, u_wTorus: { value: 0.0 }, u_wWave: { value: 0.0 }, 
                 u_wCube: { value: 0.0 }, u_wText: { value: 0.0 }, u_wRebel: { value: 0.0 },
-                u_wSaturn: { value: 0.0 }
+                u_wSaturn: { value: 0.0 }, u_wAtom: { value: 0.0 } 
             },
             vertexShader: `
                 uniform float u_time; uniform float u_finger_distance;
                 uniform float u_wSphere; uniform float u_wTorus; uniform float u_wWave; 
                 uniform float u_wCube; uniform float u_wText; uniform float u_wRebel; uniform float u_wSaturn;
+                uniform float u_wAtom; 
+                
                 attribute vec3 a_torus; attribute vec3 a_wave; attribute vec3 a_cube; attribute vec3 a_text; attribute vec3 a_rebel; attribute vec3 a_saturn;
+                attribute vec3 a_atom; 
+
+                mat2 rotate2d(float _angle){
+                    return mat2(cos(_angle), -sin(_angle), sin(_angle), cos(_angle));
+                }
                 
                 void main() {
                     vec3 wavePos = a_wave;
                     wavePos.y += sin(wavePos.x * 0.4 + u_time * 2.5) * 1.8 + cos(wavePos.z * 0.4 + u_time * 1.5) * 1.8;
 
+                    vec3 atomPos = a_atom;
+                    float distToCenter = length(a_atom);
+
+                    if (u_wAtom > 0.01) { 
+                        if (distToCenter < 2.0) {
+                            atomPos += sin(u_time * 20.0 + a_atom.x * 100.0) * 0.1;
+                        } else {
+                            float speed = 4.0 / pow(distToCenter, 0.5); 
+                            float angleOffset = u_time * speed;
+                            atomPos.xy = rotate2d(angleOffset) * atomPos.xy;
+                            atomPos.yz = rotate2d(angleOffset * 0.7) * atomPos.yz;
+                        }
+                    }
+
                     vec3 finalPos = position * u_wSphere + a_torus * u_wTorus + wavePos * u_wWave + 
-                                    a_cube * u_wCube + a_text * u_wText + a_rebel * u_wRebel + a_saturn * u_wSaturn;
+                                    a_cube * u_wCube + a_text * u_wText + a_rebel * u_wRebel + 
+                                    a_saturn * u_wSaturn + atomPos * u_wAtom; 
                     finalPos *= u_finger_distance; 
 
                     vec4 mvPosition = modelViewMatrix * vec4(finalPos, 1.0);
                     gl_Position = projectionMatrix * mvPosition;
-                    gl_PointSize = (1.4 * u_finger_distance) * (${isMobile ? '55.0' : '42.0'} / -mvPosition.z);
+                    
+                    float pSize = ${isMobile ? '55.0' : '42.0'};
+                    if(u_wAtom > 0.5 && distToCenter > 2.0) pSize *= 1.3; 
+
+                    gl_PointSize = (1.4 * u_finger_distance) * (pSize / -mvPosition.z);
                 }
             `,
             fragmentShader: `
@@ -261,8 +354,8 @@
         const uiRotationStatus = document.getElementById('rotation-lock-status');
         const accentLine = document.getElementById('accent-line');
         
-        let targetWeights = [1, 0, 0, 0, 0, 0, 0];
-        let currentWeights = [1, 0, 0, 0, 0, 0, 0];
+        let targetWeights = [1, 0, 0, 0, 0, 0, 0, 0];
+        let currentWeights = [1, 0, 0, 0, 0, 0, 0, 0];
         let targetFingerDistance = 1.0, currentFingerDistance = 1.0;
         let baseRotationX = 0, baseRotationY = 0;
         let isPinchRotating = false, lastPinchX = 0, lastPinchY = 0;
@@ -329,39 +422,54 @@
                         const isThumbOpen = thumbToPalmDist > 0.13; 
 
                         if (isThumbOpen && !isIndexUp && !isMiddleUp && !isRingUp && !isPinkyUp) {
-                            targetWeights = [0, 0, 0, 0, 0, 0, 1];
+                            targetWeights = [0, 0, 0, 0, 0, 0, 1, 0];
                             uiActivePattern.innerText = "Lord Saturn Rings";
                             uiGestureDetected.innerText = "👍 Pola: Jempol Terdeteksi!";
                         }
                         else if (!isIndexUp && isMiddleUp && !isRingUp && !isPinkyUp) {
-                            targetWeights = [0, 0, 0, 0, 0, 1, 0];
+                            targetWeights = [0, 0, 0, 0, 0, 1, 0, 0];
                             uiActivePattern.innerText = "The Rebel (Large)";
                             uiGestureDetected.innerText = "🖕 Pola: Jari Tengah Terdeteksi!";
                         }
                         else if (isIndexUp && isMiddleUp && isRingUp && isPinkyUp) {
-                            targetWeights = [0, 0, 1, 0, 0, 0, 0];
+                            targetWeights = [0, 0, 1, 0, 0, 0, 0, 0];
                             uiActivePattern.innerText = "Flow Field Wave";
                             uiGestureDetected.innerText = "🖐️ Pola: Semua Jari Terbuka";
                         }
                         else if (!isIndexUp && !isMiddleUp && !isRingUp && !isPinkyUp) {
-                            targetWeights = [0, 0, 0, 1, 0, 0, 0];
+                            targetWeights = [0, 0, 0, 1, 0, 0, 0, 0];
                             uiActivePattern.innerText = "Cube Grid Matrix";
                             uiGestureDetected.innerText = "✊ Pola: Mengepal";
                         }
                         else if (isIndexUp && isMiddleUp && !isRingUp && !isPinkyUp) {
-                            targetWeights = [0, 1, 0, 0, 0, 0, 0];
+                            targetWeights = [0, 1, 0, 0, 0, 0, 0, 0];
                             uiActivePattern.innerText = "Torus Geometry";
                             uiGestureDetected.innerText = "✌️ Pola: Pose V";
                         }
+                        // ---> INI GESTUR BARU UNTUK ATOM (Telunjuk & Kelingking Tegak) <---
+                        else if (isIndexUp && !isMiddleUp && !isRingUp && isPinkyUp) {
+                            targetWeights = [0, 0, 0, 0, 0, 0, 0, 1];
+                            uiActivePattern.innerText = "Quantum Atom Model";
+                            uiGestureDetected.innerText = "🤘 Pola: Metal (Atom Aktif)";
+                            updateUIAccentColor('#00ffff'); 
+                            material.uniforms.u_color.value.set('#00ffff');
+                        }
+                        // ---> INI POLA LAMA "I LOVE YOU" TETAP AMAN <---
                         else if (isIndexUp && !isMiddleUp && !isRingUp && !isPinkyUp) {
                             if (isThumbOpen) {
-                                targetWeights = [0, 0, 0, 0, 1, 0, 0];
+                                targetWeights = [0, 0, 0, 0, 1, 0, 0, 0];
                                 uiActivePattern.innerText = "I ♥ YOU (Large)";
                                 uiGestureDetected.innerText = "👌 Pola: Huruf C";
+                                const currentColor = document.getElementById('color-picker').value;
+                                updateUIAccentColor(currentColor);
+                                material.uniforms.u_color.value.set(currentColor);
                             } else {
-                                targetWeights = [1, 0, 0, 0, 0, 0, 0];
+                                targetWeights = [1, 0, 0, 0, 0, 0, 0, 0];
                                 uiActivePattern.innerText = "Cosmic Sphere";
                                 uiGestureDetected.innerText = "☝️ Pola: Telunjuk Tegak";
+                                const currentColor = document.getElementById('color-picker').value;
+                                updateUIAccentColor(currentColor);
+                                material.uniforms.u_color.value.set(currentColor);
                             }
                         }
 
@@ -459,7 +567,7 @@
 
             material.uniforms.u_time.value = elapsedTime;
 
-            for (let i = 0; i < 7; i++) { currentWeights[i] += (targetWeights[i] - currentWeights[i]) * 0.1; }
+            for (let i = 0; i < 8; i++) { currentWeights[i] += (targetWeights[i] - currentWeights[i]) * 0.1; }
             
             material.uniforms.u_wSphere.value = currentWeights[0];
             material.uniforms.u_wTorus.value = currentWeights[1];
@@ -468,6 +576,7 @@
             material.uniforms.u_wText.value = currentWeights[4];
             material.uniforms.u_wRebel.value = currentWeights[5];
             material.uniforms.u_wSaturn.value = currentWeights[6];
+            material.uniforms.u_wAtom.value = currentWeights[7];
 
             currentFingerDistance += (targetFingerDistance - currentFingerDistance) * 0.12;
             material.uniforms.u_finger_distance.value = currentFingerDistance;
